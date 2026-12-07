@@ -1,0 +1,7 @@
+# データサービスを chart の外で用意する場合の values(make lint で展開できることを確認する)
+image:
+  registry: registry.example.com/loan
+postgresql: { enabled: false, existingSecret: external-postgresql }
+kafka: { enabled: false, bootstrapServers: "kafka.example.com:9092" }
+valkey: { enabled: false, url: "redis://valkey.example.com:6379" }
+mailpit: { enabled: false, smtpAddr: "smtp.example.com:25" }

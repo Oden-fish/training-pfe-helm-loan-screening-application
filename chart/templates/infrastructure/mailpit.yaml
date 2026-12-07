@@ -1,0 +1,66 @@
+{{- if .Values.mailpit.enabled }}
+{{- $ctx := dict "root" $ "name" "loan-mailpit" }}
+# 通知メールの送信先の模擬。受け取ったメールを画面で見られる
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loan-mailpit
+  labels:
+    {{- include "loan.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "loan.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "loan.labels" $ctx | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mailpit
+          image: {{ .Values.mailpit.image }}
+          env:
+            # 画面を /mailpit/ の下に置く(HTTPRoute と合わせる)
+            - name: MP_WEBROOT
+              value: /mailpit
+          ports:
+            - name: smtp
+              containerPort: 1025
+            - name: http
+              containerPort: 8025
+          readinessProbe:
+            tcpSocket: { port: smtp }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loan-mailpit
+  labels:
+    {{- include "loan.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "loan.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: smtp
+      port: 1025
+      targetPort: smtp
+    - name: http
+      port: 8025
+      targetPort: http
+{{- end }}

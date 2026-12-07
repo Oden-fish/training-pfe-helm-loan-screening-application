@@ -1,0 +1,17 @@
+{{- define "loan.status.env" -}}
+- name: QUARKUS_REDIS_HOSTS
+  value: {{ include "loan.valkeyUrl" . | quote }}
+- name: KAFKA_BOOTSTRAP_SERVERS
+  value: {{ include "loan.kafkaBootstrapServers" . | quote }}
+- name: LOAN_EVENTS_TOPIC
+  value: {{ .Values.eventsTopic | quote }}
+{{- end -}}
+{{ include "loan.service" (dict
+  "root" $
+  "name" "loan-status-service"
+  "values" .Values.services.status
+  "port" 8082
+  "live" "/q/health/live"
+  "ready" "/q/health/ready"
+  "env" (include "loan.status.env" .)
+) }}

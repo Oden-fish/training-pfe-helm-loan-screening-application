@@ -1,0 +1,19 @@
+{{- define "loan.portal.env" -}}
+- name: LOAN_APPLICATION_API_URL
+  value: http://loan-application-service
+- name: LOAN_STATUS_API_URL
+  value: http://loan-status-service
+- name: LOAN_NOTIFICATION_API_URL
+  value: http://loan-notification-service
+{{- end -}}
+{{/* イメージの USER が名前(node)なので、runAsNonRoot の確認のために UID を指定する */}}
+{{ include "loan.service" (dict
+  "root" $
+  "name" "loan-portal-service"
+  "values" .Values.services.portal
+  "port" 3000
+  "live" "/api/hello"
+  "ready" "/api/hello"
+  "user" 1000
+  "env" (include "loan.portal.env" .)
+) }}

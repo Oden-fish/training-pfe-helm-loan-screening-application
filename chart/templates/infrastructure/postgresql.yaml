@@ -1,0 +1,21 @@
+{{- if .Values.postgresql.enabled }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: loan-postgresql
+  labels:
+    {{- include "loan.labels" (dict "root" $ "name" "loan-postgresql") | nindent 4 }}
+spec:
+  instances: {{ .Values.postgresql.instances }}
+  imageName: {{ .Values.postgresql.image }}
+  # DB loan と、その所有者 loan を作る。接続情報は Secret loan-postgresql-app に入る
+  bootstrap:
+    initdb:
+      database: loan
+      owner: loan
+  storage:
+    size: {{ .Values.postgresql.storage }}
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 512Mi }
+{{- end }}

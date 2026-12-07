@@ -1,0 +1,17 @@
+{{- define "loan.notification.env" -}}
+- name: KAFKA_BOOTSTRAP_SERVERS
+  value: {{ include "loan.kafkaBootstrapServers" . | quote }}
+- name: LOAN_EVENTS_TOPIC
+  value: {{ .Values.eventsTopic | quote }}
+- name: SMTP_ADDR
+  value: {{ include "loan.smtpAddr" . | quote }}
+{{- end -}}
+{{ include "loan.service" (dict
+  "root" $
+  "name" "loan-notification-service"
+  "values" .Values.services.notification
+  "port" 8083
+  "live" "/healthz"
+  "ready" "/healthz"
+  "env" (include "loan.notification.env" .)
+) }}
