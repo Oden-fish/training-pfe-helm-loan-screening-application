@@ -15,19 +15,40 @@ REGISTRY ?=
 HELM_ARGS ?=
 BASE_URL ?= http://localhost:8080
 
+# chart のバージョン。タグ v1.2.3 のコミットでは 1.2.3、それ以外では 0.0.0-sha-<短い SHA>(開発版)
+GIT_TAG := $(shell git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null)
+VERSION ?= $(if $(GIT_TAG),$(GIT_TAG:v%=%),0.0.0-sha-$(shell git rev-parse --short HEAD 2>/dev/null || echo dev))
+DIST := $(CURDIR)/dist
+# helm push に渡す追加の引数(例: HTTP のレジストリに push するときは --plain-http)
+HELM_PUSH_ARGS ?=
+
+# Helm。バージョンは training-pfe-workshop の versions.env に合わせる。CI でも同じバージョンを使うために bin/ に入れる
+HELM_VERSION := v4.3.2
+LOCALBIN := $(CURDIR)/bin
+HELM := $(LOCALBIN)/helm-$(HELM_VERSION)
+
 .PHONY: help
 help: ## ターゲットの一覧を表示する
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ { printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 .PHONY: lint
-lint: ## chart をチェックする(helm lint と、テンプレートの展開)
-	helm lint --strict $(CHART)
-	helm template $(RELEASE) $(CHART) > /dev/null
-	helm template $(RELEASE) $(CHART) -f test/external-values.yaml > /dev/null
+lint: $(HELM) ## chart をチェックする(helm lint と、テンプレートの展開)
+	$(HELM) lint --strict $(CHART)
+	$(HELM) template $(RELEASE) $(CHART) > /dev/null
+	$(HELM) template $(RELEASE) $(CHART) -f test/external-values.yaml > /dev/null
+
+.PHONY: package
+package: $(HELM) ## chart を dist/ にパッケージする(バージョンは VERSION)
+	$(HELM) package $(CHART) --version $(VERSION) --app-version $(VERSION) --destination $(DIST)
+
+.PHONY: push
+push: package ## chart を OCI レジストリに push する(例: make push REGISTRY=docker.io/<namespace>)
+	@test -n "$(REGISTRY)" || { echo "REGISTRY=<push 先> を指定してください" >&2; exit 1; }
+	$(HELM) push $(DIST)/loan-screening-application-$(VERSION).tgz oci://$(REGISTRY) $(HELM_PUSH_ARGS)
 
 .PHONY: deploy-local
-deploy-local: ## KinD のクラスターにインストールし、アプリが動くまで待つ
-	helm upgrade --install $(RELEASE) $(CHART) --kube-context $(CONTEXT) --namespace $(NAMESPACE) --create-namespace \
+deploy-local: $(HELM) ## KinD のクラスターにインストールし、アプリが動くまで待つ
+	$(HELM) upgrade --install $(RELEASE) $(CHART) --kube-context $(CONTEXT) --namespace $(NAMESPACE) --create-namespace \
 	  --set image.registry=$(REGISTRY) $(HELM_ARGS)
 	kubectl --context $(CONTEXT) -n $(NAMESPACE) wait kafka/loan-kafka cluster.postgresql.cnpg.io/loan-postgresql --for=condition=Ready --timeout=600s
 	kubectl --context $(CONTEXT) -n $(NAMESPACE) wait deployment --all --for=condition=Available --timeout=600s
@@ -37,6 +58,13 @@ smoke: ## ポータルからイベントを送り、status と notification に�
 	BASE_URL=$(BASE_URL) bash test/smoke.sh
 
 .PHONY: undeploy-local
-undeploy-local: ## KinD のクラスターからアンインストールする(データも消える)
-	helm uninstall $(RELEASE) --kube-context $(CONTEXT) --namespace $(NAMESPACE) --wait
+undeploy-local: $(HELM) ## KinD のクラスターからアンインストールする(データも消える)
+	$(HELM) uninstall $(RELEASE) --kube-context $(CONTEXT) --namespace $(NAMESPACE) --wait
 	kubectl --context $(CONTEXT) delete namespace $(NAMESPACE)
+
+$(HELM):
+	mkdir -p $(LOCALBIN)
+	os=$$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/'); \
+	  curl -fsSL "https://get.helm.sh/helm-$(HELM_VERSION)-$$os-$$arch.tar.gz" \
+	  | tar -xz -C $(LOCALBIN) --strip-components=1 "$$os-$$arch/helm"
+	mv $(LOCALBIN)/helm $@
