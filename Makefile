@@ -48,7 +48,10 @@ push: package ## chart を OCI レジストリに push する(例: make push REG
 
 .PHONY: deploy-local
 deploy-local: $(HELM) ## KinD のクラスターにインストールし、アプリが動くまで待つ
-	$(HELM) upgrade --install $(RELEASE) $(CHART) --kube-context $(CONTEXT) --namespace $(NAMESPACE) --create-namespace \
+	@# 名前空間を先に作り、サービスメッシュ(Istio の ambient)に入れる
+	kubectl create namespace $(NAMESPACE) --dry-run=client -o yaml | kubectl --context $(CONTEXT) apply --server-side -f -
+	kubectl --context $(CONTEXT) label namespace $(NAMESPACE) istio.io/dataplane-mode=ambient --overwrite
+	$(HELM) upgrade --install $(RELEASE) $(CHART) --kube-context $(CONTEXT) --namespace $(NAMESPACE) \
 	  --set image.registry=$(REGISTRY) $(HELM_ARGS)
 	kubectl --context $(CONTEXT) -n $(NAMESPACE) wait kafka/loan-kafka cluster.postgresql.cnpg.io/loan-postgresql --for=condition=Ready --timeout=600s
 	kubectl --context $(CONTEXT) -n $(NAMESPACE) wait deployment --all --for=condition=Available --timeout=600s
