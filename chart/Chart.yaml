@@ -1,0 +1,7 @@
+apiVersion: v2
+name: loan-screening-application
+description: 与信審査アプリ(4 つのサービスと、使うデータサービス)
+type: application
+# バージョンの正は Git のタグ。make package が VERSION の値で上書きする
+version: 0.0.0-dev
+appVersion: dev

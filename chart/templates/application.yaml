@@ -1,0 +1,23 @@
+{{- define "loan.application.env" -}}
+{{- $secret := include "loan.postgresqlSecret" . -}}
+{{- range $env, $key := dict "DB_HOST" "host" "DB_PORT" "port" "DB_NAME" "dbname" "SPRING_DATASOURCE_USERNAME" "username" "SPRING_DATASOURCE_PASSWORD" "password" }}
+- name: {{ $env }}
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: {{ $key }} }
+{{- end }}
+- name: SPRING_DATASOURCE_URL
+  value: jdbc:postgresql://$(DB_HOST):$(DB_PORT)/$(DB_NAME)
+- name: SPRING_KAFKA_BOOTSTRAP_SERVERS
+  value: {{ include "loan.kafkaBootstrapServers" . | quote }}
+- name: LOAN_EVENTS_TOPIC
+  value: {{ .Values.eventsTopic | quote }}
+{{- end -}}
+{{ include "loan.service" (dict
+  "root" $
+  "name" "loan-application-service"
+  "values" .Values.services.application
+  "port" 8081
+  "live" "/actuator/health/liveness"
+  "ready" "/actuator/health/readiness"
+  "env" (include "loan.application.env" . | trim)
+) }}
