@@ -44,6 +44,18 @@ make deploy-local REGISTRY=docker.io/<namespace> \
   HELM_ARGS="--set services.application.tag=sha-xxxxxxx --set services.status.tag=sha-xxxxxxx"
 ```
 
+## CI とバージョン
+
+GitHub Actions(`.github/workflows/ci.yaml`)と Tekton は、`training-pfe-platform-pipelines` のパイプラインから次のターゲットを呼びます。
+
+| きっかけ | ターゲット | chart のバージョン |
+|---|---|---|
+| PR | `make lint` | push しない |
+| `main`、`release/*` への push | `make lint`、`make push` | `0.0.0-sha-<短い SHA>`(開発版) |
+| タグ `v1.2.3` | `make lint`、`make push` | `1.2.3` |
+
+chart は `oci://<レジストリ>/<名前空間>/loan-screening-application` に入ります。
+
 ## 主な values
 
 | 値 | 既定値 | 内容 |
