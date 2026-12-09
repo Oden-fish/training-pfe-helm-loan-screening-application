@@ -25,13 +25,15 @@
 
 ## 使い方
 
-このリポジトリを Dev Container で開いて実行します。サービスのイメージを用意する手順は、`training-pfe-workshop` の Ch2-4 を参照してください。
+勉強会の参加者は、このリポジトリをクローンせずに、レジストリの chart をインストールします(`training-pfe-workshop` の Ch2-4)。ここでは、chart を変更するときの確認の手順を説明します。
+
+このリポジトリを Dev Container で開いて実行します。`deploy-local` は、手元の chart(`chart/`)をインストールします。
 
 ```bash
-make lint             # chart のチェック
-make deploy-local     # KinD にインストールし、すべて動くまで待つ(初回はイメージの取得で数分かかる)
-make smoke            # ポータルからイベントを送り、status と notification に届くことを確認する
-make undeploy-local   # アンインストール(データも消える)
+make lint                                            # chart のチェック
+make deploy-local REGISTRY=docker.io/<namespace>     # KinD にインストールし、すべて動くまで待つ(初回はイメージの取得で数分かかる)
+make smoke                                           # ポータルからイベントを送り、status と notification に届くことを確認する
+make undeploy-local                                  # アンインストール(データも消える)
 ```
 
 | 開くもの | URL |
@@ -39,12 +41,22 @@ make undeploy-local   # アンインストール(データも消える)
 | ポータル | `http://localhost:8080/` |
 | Mailpit(通知メールの確認) | `http://localhost:8080/mailpit/` |
 
-レジストリのイメージを使うときは、取得元とタグを指定します。
+イメージは、`REGISTRY` のレジストリから、chart の既定のタグ(`values.yaml` の `services.<名前>.tag`)で取得します。一部のサービスだけタグを変えるときは `HELM_ARGS` で、手元で作ってクラスターに入れたイメージ(`REGISTRY` を付けない名前)を使うときは `IMAGE_TAG` で指定します。
 
 ```bash
-make deploy-local REGISTRY=docker.io/<namespace> \
-  HELM_ARGS="--set services.application.tag=sha-xxxxxxx --set services.status.tag=sha-xxxxxxx"
+# status だけ別のイメージにする
+make deploy-local REGISTRY=docker.io/<namespace> HELM_ARGS="--set services.status.tag=sha-xxxxxxx"
+# 4 つとも、クラスターに入れた <サービス名>:dev を使う
+make deploy-local IMAGE_TAG=dev
 ```
+
+## サービスのイメージを更新する
+
+chart の既定のタグは、4 つのサービスを組み合わせて動作を確認したイメージです。chart のバージョンを決めれば、サービスのイメージも決まります。
+
+1. 各サービスの `main` の CI が push したイメージのタグ(`sha-<短い SHA>`)を、`chart/values.yaml` に書く。
+2. `make deploy-local REGISTRY=...` と `make smoke` で確認し、PR にする。
+3. マージすると、CI が新しいバージョン(`0.0.0-sha-<短い SHA>`)の chart を push する。
 
 ## CI とバージョン
 
@@ -63,7 +75,7 @@ chart は `oci://<レジストリ>/<名前空間>/loan-screening-application` �
 | 値 | 既定値 | 内容 |
 |---|---|---|
 | `image.registry` | 空 | イメージの取得元。空のときは、クラスターに直接入れたイメージ(`kind load`)を使う |
-| `services.<名前>.tag` | `dev` | 各サービスのイメージのタグ(`application`、`status`、`notification`、`portal`) |
+| `services.<名前>.tag` | `sha-<短い SHA>` | 各サービスのイメージのタグ(`application`、`status`、`notification`、`portal`)。動作を確認した組み合わせ |
 | `gateway.name` / `gateway.namespace` | `shared` / `gateway-system` | HTTPRoute を結び付ける Gateway |
 | `postgresql.enabled`、`kafka.enabled`、`valkey.enabled`、`mailpit.enabled` | `true` | `false` にすると作らず、外部のものに接続する(例: `test/external-values.yaml`)。Ch5 で Crossplane に置き換えるときに使う |
 

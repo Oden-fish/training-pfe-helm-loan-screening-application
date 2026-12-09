@@ -11,6 +11,10 @@ CONTEXT := kind-$(CLUSTER_NAME)
 
 # サービスのイメージの取得元(例: docker.io/<namespace>)。空のときは、クラスターに直接入れたイメージを使う
 REGISTRY ?=
+# 4 つのサービスのイメージのタグを、この値にそろえる(例: 手元で作ってクラスターに入れたイメージの dev)。
+# 空のときは chart の既定のタグ(values.yaml)を使う
+IMAGE_TAG ?=
+SERVICES := application status notification portal
 # helm に渡す追加の引数(例: HELM_ARGS="--set services.status.tag=sha-1234567")
 HELM_ARGS ?=
 BASE_URL ?= http://localhost:8080
@@ -47,14 +51,18 @@ push: package ## chart を OCI レジストリに push する(例: make push REG
 	$(HELM) push $(DIST)/loan-screening-application-$(VERSION).tgz oci://$(REGISTRY) $(HELM_PUSH_ARGS)
 
 .PHONY: deploy-local
-deploy-local: $(HELM) ## KinD のクラスターにインストールし、アプリが動くまで待つ
+deploy-local: $(HELM) ## KinD のクラスターにインストールし、アプリが動くまで待つ(REGISTRY か IMAGE_TAG を指定する)
+	@# chart の既定のタグはレジストリのイメージなので、取得元を指定しないと pull できない
+	@test -n "$(REGISTRY)$(IMAGE_TAG)" || { \
+	  echo "REGISTRY=<イメージの取得元>(例: docker.io/<namespace>)か、IMAGE_TAG=<クラスターに入れたイメージのタグ>(例: dev)を指定してください" >&2; exit 1; }
 	@# 名前空間を先に作り、サービスメッシュ(Istio の ambient)に入れる
 	kubectl create namespace $(NAMESPACE) --dry-run=client -o yaml | kubectl --context $(CONTEXT) apply --server-side -f -
 	kubectl --context $(CONTEXT) label namespace $(NAMESPACE) istio.io/dataplane-mode=ambient --overwrite
 	$(HELM) upgrade --install $(RELEASE) $(CHART) --kube-context $(CONTEXT) --namespace $(NAMESPACE) --create-namespace \
-	  --set image.registry=$(REGISTRY) $(HELM_ARGS)
+	  --set image.registry=$(REGISTRY) $(if $(IMAGE_TAG),$(foreach s,$(SERVICES),--set services.$(s).tag=$(IMAGE_TAG))) $(HELM_ARGS)
 	kubectl --context $(CONTEXT) -n $(NAMESPACE) wait kafka/loan-kafka cluster.postgresql.cnpg.io/loan-postgresql --for=condition=Ready --timeout=600s
-	kubectl --context $(CONTEXT) -n $(NAMESPACE) wait deployment --all --for=condition=Available --timeout=600s
+	@# 更新のときも、新しい Pod が動くまで待つ(condition=Available は古い Pod が動いていれば成り立つ)
+	kubectl --context $(CONTEXT) -n $(NAMESPACE) rollout status deployment -l app.kubernetes.io/instance=$(RELEASE) --timeout=600s
 
 .PHONY: smoke
 smoke: ## ポータルからイベントを送り、status と notification に届くことを確認する
