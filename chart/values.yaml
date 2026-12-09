@@ -4,28 +4,31 @@ image:
   registry: ""
   pullPolicy: IfNotPresent
 
-# 各サービス。tag は CI が作るイメージのタグ(sha-<短い SHA>)
+# 各サービス。tag は CI が push したイメージのタグ(sha-<各サービスのリポジトリの短い SHA>)。
+# 既定値は、4 つを組み合わせて動作を確認したもの。chart のバージョンを決めれば、サービスのイメージも決まる。
+# サービスのイメージを更新するときは、ここを書き換えて PR にする。
+# 手元で作ってクラスターに入れたイメージを使うときは、タグを dev などで上書きする(make deploy-local IMAGE_TAG=dev)
 services:
   application:
-    tag: dev
+    tag: sha-1c04340
     replicas: 1
     resources:
       requests: { cpu: 50m, memory: 384Mi }
       limits: { memory: 512Mi }
   status:
-    tag: dev
+    tag: sha-0aca396
     replicas: 1
     resources:
       requests: { cpu: 50m, memory: 256Mi }
       limits: { memory: 384Mi }
   notification:
-    tag: dev
+    tag: sha-a07d79b
     replicas: 1
     resources:
       requests: { cpu: 10m, memory: 32Mi }
       limits: { memory: 128Mi }
   portal:
-    tag: dev
+    tag: sha-db34c4c
     replicas: 1
     resources:
       requests: { cpu: 10m, memory: 128Mi }
