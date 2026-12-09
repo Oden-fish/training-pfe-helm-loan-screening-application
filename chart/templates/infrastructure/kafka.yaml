@@ -68,4 +68,23 @@ metadata:
 spec:
   partitions: 1
   replicas: 1
+---
+# Strimzi は、Kafka のポートだけを許可する NetworkPolicy を自動で作る。
+# Istio の ambient では、メッシュの中の通信は 15008 番(HBONE)に届くので、これも許可する
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: loan-kafka-allow-hbone
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      strimzi.io/cluster: loan-kafka
+      strimzi.io/name: loan-kafka-kafka
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 15008
+          protocol: TCP
 {{- end }}

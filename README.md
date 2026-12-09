@@ -21,6 +21,8 @@
 - Gateway API と、共有の `Gateway`(`gateway-system/shared`)
 - CloudNativePG と Strimzi のオペレーター
 
+`make deploy-local` は、名前空間に `istio.io/dataplane-mode=ambient` のラベルを付けて、アプリをサービスメッシュ(Istio の ambient)に入れます。
+
 ## 使い方
 
 このリポジトリを Dev Container で開いて実行します。サービスのイメージを用意する手順は、`training-pfe-workshop` の Ch2-4 を参照してください。
