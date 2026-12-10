@@ -18,5 +18,8 @@ jobs:
       language: none
       test-targets: lint
       publish-targets: push
+      # push の後に、環境リポジトリの chart のバージョンを書き換える PR を出す(main → dev、release/* → staging、タグ → production)
+      promote: chart
     secrets:
       registry-password: ${{ secrets.REGISTRY_PASSWORD }}
+      env-repo-token: ${{ secrets.ENV_REPO_TOKEN }}
