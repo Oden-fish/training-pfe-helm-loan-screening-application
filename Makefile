@@ -45,6 +45,10 @@ lint: $(HELM) ## chart をチェックする(helm lint と、テンプレート�
 package: $(HELM) ## chart を dist/ にパッケージする(バージョンは VERSION)
 	$(HELM) package $(CHART) --version $(VERSION) --app-version $(VERSION) --destination $(DIST)
 
+.PHONY: print-version
+print-version: ## このコミットの chart のバージョンを表示する。CI が環境の更新に使う
+	@echo $(VERSION)
+
 .PHONY: push
 push: package ## chart を OCI レジストリに push する(例: make push REGISTRY=docker.io/<namespace>)
 	@test -n "$(REGISTRY)" || { echo "REGISTRY=<push 先> を指定してください" >&2; exit 1; }

@@ -62,11 +62,14 @@ chart の既定のタグは、4 つのサービスを組み合わせて動作を
 
 GitHub Actions(`.github/workflows/ci.yaml`)と Tekton は、`training-pfe-platform-pipelines` のパイプラインから次のターゲットを呼びます。
 
-| きっかけ | ターゲット | chart のバージョン |
-|---|---|---|
-| PR | `make lint` | push しない |
-| `main`、`release/*` への push | `make lint`、`make push` | `0.0.0-sha-<短い SHA>`(開発版) |
-| タグ `v1.2.3` | `make lint`、`make push` | `1.2.3` |
+| きっかけ | ターゲット | chart のバージョン | 環境リポジトリ |
+|---|---|---|---|
+| PR | `make lint` | push しない | 更新しない |
+| `main` への push | `make lint`、`make push` | `0.0.0-sha-<短い SHA>`(開発版) | dev の `chartVersion` を書き換え、そのままマージする |
+| `release/*` への push | `make lint`、`make push` | `0.0.0-sha-<短い SHA>`(開発版) | staging への PR を出す |
+| タグ `v1.2.3` | `make lint`、`make push` | `1.2.3` | production への PR を出す |
+
+環境リポジトリ(`training-pfe-loan-screening-environments`)の更新は、`make print-version` で調べたバージョンを、環境リポジトリの `make promote` で書き込みます。環境ごとのサービスのタグは、環境リポジトリに書いてあるので、chart の既定のタグ(`values.yaml`)は環境には使われません。既定のタグは、`training-pfe-workshop` の Ch2-4 のように、chart だけでインストールするときに使います。
 
 chart は `oci://<レジストリ>/<名前空間>/loan-screening-application` に入ります。
 
