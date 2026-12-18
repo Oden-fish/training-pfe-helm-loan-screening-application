@@ -20,6 +20,7 @@
 
 - Gateway API と、共有の `Gateway`(`gateway-system/shared`)
 - CloudNativePG と Strimzi のオペレーター
+- `dapr.enabled=true` にするときだけ: Dapr(`training-pfe-workshop` の `make dapr`。Ch7)
 
 `make deploy-local` は、名前空間に `istio.io/dataplane-mode=ambient` のラベルを付けて、アプリをサービスメッシュ(Istio の ambient)に入れます。
 
@@ -81,9 +82,39 @@ chart は `oci://<レジストリ>/<名前空間>/loan-screening-application` �
 | `services.<名前>.tag` | `sha-<短い SHA>` | 各サービスのイメージのタグ(`application`、`status`、`notification`、`portal`)。動作を確認した組み合わせ |
 | `gateway.name` / `gateway.namespace` | `shared` / `gateway-system` | HTTPRoute を結び付ける Gateway |
 | `postgresql.enabled`、`kafka.enabled`、`valkey.enabled`、`mailpit.enabled` | `true` | `false` にすると作らず、外部のものに接続する(例: `test/external-values.yaml`)。Ch5 で Crossplane に置き換えるときに使う |
+| `dapr.enabled` | `false` | `true` にすると、application、status、notification に Dapr のサイドカーを入れ、Kafka と Valkey に Dapr の API で接続する(Ch7)。下の「Dapr」を参照 |
+| `featureFlags.enabled` | `true` | flagd を入れ、application、notification、portal が OpenFeature でフラグを評価する(Ch7)。`false` のときは、各サービスはフラグの既定値を使う |
+| `featureFlags.flags` | 3 つのフラグ | flagd のフラグの定義。環境ごとに変えるときは、`featureFlags.flags.<フラグ>.defaultVariant`(`enabled` / `disabled`)だけを上書きする |
 
 すべての値は [`chart/values.yaml`](chart/values.yaml) を参照してください。リソースの名前は固定なので、1 つの名前空間に 1 つだけインストールできます。
 
 ## 起動の順序
 
 アプリとデータサービスは同時に作られます。PostgreSQL や Kafka の準備ができるまで、`loan-application-service` と `loan-status-service` の Pod は `CreateContainerConfigError`(DB の Secret がまだ無い)になったり、何度か再起動したりします。準備ができれば自動で起動するので、問題ありません。
+
+## Dapr
+
+`dapr.enabled=true` にすると、次のものが変わります。
+
+| 対象 | Kafka / Valkey に直接(既定) | Dapr を使う |
+|---|---|---|
+| application、status、notification の Pod | アプリのコンテナだけ | Dapr のサイドカー(`daprd`)が加わる(READY 2/2) |
+| アプリに渡す接続先 | Kafka のブートストラップサーバー、Valkey の URL | 無し。Dapr の Component の名前(`loan-pubsub`、`loan-statestore`)だけ |
+| Kafka と Valkey の接続先を書く場所 | 各サービスの環境変数 | Component(`templates/dapr.yaml`) |
+| loan-status-service の購読 | アプリの設定(Kafka のチャンネル) | Subscription `loan-status-service-events`(CloudEvents の type で絞る規則) |
+| loan-notification-service の購読 | アプリのコード(Kafka の consumer) | アプリのコード(Go SDK。`GET /dapr/subscribe` で返す) |
+| サービスの切り替え方 | — | application: `SPRING_PROFILES_ACTIVE=dapr`、status: `QUARKUS_PROFILE=prod,dapr`、notification: `LOAN_MESSAGING=dapr` |
+
+ポータルは Dapr を使いません。Component と Subscription には Argo CD の sync wave `-1` を付けています(サイドカーは起動のときに Component を読むので、先に作る)。Component を変えると、Pod のアノテーション `checksum/dapr` が変わり、Pod が作り直されます。
+
+Kafka の consumer group は、Kafka に直接つなぐときも Dapr を使うときも、サービスの名前(Dapr の app-id)です。切り替えても、読んだ位置は引き継がれます。Valkey に保存した Hello World のデータ(呼ばれた回数など)は、Dapr の state store とキーの形式が違うので引き継がれません。
+
+- **再試行の回数**: pub/sub の Component に `backOffMaxRetries: "3"` を指定しています(5 秒おきに 3 回)。Dapr の既定は無制限で、CloudEvents として読めないメッセージが 1 つあるだけで、そのパーティションの後続が止まるためです。
+- **組み込みのシークレットストア**: アノテーション `dapr.io/disable-builtin-k8s-secret-store: "true"` で止めています。Pod にサービスアカウントのトークンを渡していない(`automountServiceAccountToken: false`)ので、有効のままだと `daprd` が起動しません。Component で `secretKeyRef` を使うときは、トークンを渡し、シークレットストアを有効にする必要があります。
+
+## 機能フラグ
+
+flagd は、ConfigMap `loan-flagd` の `flags.json` を読みます。ConfigMap を変えると、kubelet がファイルを更新した後(1 分ほど)に、flagd は再起動せずに新しい値を返し、つながっているサービスにも変更を知らせます。サービスの再起動も要りません。
+
+Argo CD で入れた環境では、ConfigMap を `kubectl` で直接書き換えても、Argo CD が元に戻します(self-heal)。環境リポジトリの values を PR で変えてください(`training-pfe-workshop` の Ch7-2)。
+

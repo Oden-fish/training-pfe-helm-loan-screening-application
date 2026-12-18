@@ -7,10 +7,19 @@
 {{- end }}
 - name: SPRING_DATASOURCE_URL
   value: jdbc:postgresql://$(DB_HOST):$(DB_PORT)/$(DB_NAME)
-- name: SPRING_KAFKA_BOOTSTRAP_SERVERS
-  value: {{ include "loan.kafkaBootstrapServers" . | quote }}
 - name: LOAN_EVENTS_TOPIC
   value: {{ .Values.eventsTopic | quote }}
+{{- if .Values.dapr.enabled }}
+# イベントを Dapr の pub/sub に送る(Spring のプロファイル dapr)
+- name: SPRING_PROFILES_ACTIVE
+  value: dapr
+- name: LOAN_EVENTS_PUBSUB_NAME
+  value: {{ include "loan.daprPubsub" . }}
+{{- else }}
+- name: SPRING_KAFKA_BOOTSTRAP_SERVERS
+  value: {{ include "loan.kafkaBootstrapServers" . | quote }}
+{{- end }}
+{{- include "loan.flagdEnv" . }}
 {{- end -}}
 {{ include "loan.service" (dict
   "root" $
@@ -20,4 +29,5 @@
   "live" "/actuator/health/liveness"
   "ready" "/actuator/health/readiness"
   "env" (include "loan.application.env" . | trim)
+  "dapr" true
 ) }}

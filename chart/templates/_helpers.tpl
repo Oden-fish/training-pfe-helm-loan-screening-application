@@ -37,6 +37,25 @@ redis://loan-valkey:6379
 {{- end -}}
 {{- end }}
 
+{{/* Dapr の Component(state.redis)の redisHost は、スキームを付けない <ホスト>:<ポート> */}}
+{{- define "loan.valkeyHost" -}}
+{{ include "loan.valkeyUrl" . | trimPrefix "redis://" }}
+{{- end }}
+
+{{/* Dapr の Component の名前。アプリの既定値と合わせる */}}
+{{- define "loan.daprPubsub" -}}loan-pubsub{{- end }}
+{{- define "loan.daprStateStore" -}}loan-statestore{{- end }}
+
+{{/* flagd の接続先。flagd のプロバイダー(OpenFeature)が読む環境変数。featureFlags.enabled が false のときは何も出さない */}}
+{{- define "loan.flagdEnv" -}}
+{{- if .Values.featureFlags.enabled }}
+- name: FLAGD_HOST
+  value: loan-flagd
+- name: FLAGD_PORT
+  value: "8013"
+{{- end }}
+{{- end }}
+
 {{- define "loan.smtpAddr" -}}
 {{- if .Values.mailpit.enabled -}}
 loan-mailpit:1025
@@ -47,7 +66,8 @@ loan-mailpit:1025
 
 {{/*
 サービス 1 つ分の Deployment と Service。
-引数: root、name、values(.Values.services の下)、port、live、ready(ヘルスチェックのパス)、user(UID。省略可)、env(YAML の文字列)
+引数: root、name、values(.Values.services の下)、port、live、ready(ヘルスチェックのパス)、user(UID。省略可)、env(YAML の文字列)、
+dapr(true のとき、dapr.enabled なら Dapr のサイドカーを入れる。省略可)
 */}}
 {{- define "loan.service" -}}
 apiVersion: apps/v1
@@ -65,6 +85,21 @@ spec:
     metadata:
       labels:
         {{- include "loan.labels" . | nindent 8 }}
+      {{- if and .dapr .root.Values.dapr.enabled }}
+      annotations:
+        # Dapr のサイドカー(daprd)を入れる。app-id は Dapr の中でのサービスの名前(Kafka の consumer group にもなる)
+        dapr.io/enabled: "true"
+        dapr.io/app-id: {{ .name }}
+        dapr.io/app-port: {{ .port | quote }}
+        dapr.io/sidecar-cpu-request: {{ .root.Values.dapr.sidecar.cpuRequest | quote }}
+        dapr.io/sidecar-memory-request: {{ .root.Values.dapr.sidecar.memoryRequest | quote }}
+        dapr.io/sidecar-memory-limit: {{ .root.Values.dapr.sidecar.memoryLimit | quote }}
+        # 組み込みの Kubernetes シークレットストアを使わない。Component は secretKeyRef を使っておらず、
+        # Pod にサービスアカウントのトークンを渡さない(automountServiceAccountToken: false)ため、有効のままだと daprd が起動しない
+        dapr.io/disable-builtin-k8s-secret-store: "true"
+        # サイドカーは起動のときに Component を読む。Component を変えたら Pod を作り直す
+        checksum/dapr: {{ include (print .root.Template.BasePath "/dapr.yaml") .root | sha256sum }}
+      {{- end }}
     spec:
       automountServiceAccountToken: false
       # Kubernetes が Service ごとに渡す環境変数(<名前>_PORT など)を使わない。アプリの設定と混ざらないようにするため

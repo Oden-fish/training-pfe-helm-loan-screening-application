@@ -80,3 +80,45 @@ mailpit:
   # versions.env の MAILPIT_VERSION
   image: docker.io/axllent/mailpit:v1.34.1
   smtpAddr: ""
+
+# Dapr(Ch7)。true にすると、application、status、notification に Dapr のサイドカーを入れ、
+# Kafka と Valkey に直接ではなく Dapr の API(pub/sub と状態管理)で接続する。
+# Kafka と Valkey の接続先は、アプリではなく Dapr の Component(loan-pubsub、loan-statestore)に書く。
+# 事前にクラスターに Dapr を入れておく(training-pfe-workshop の make dapr)
+dapr:
+  enabled: false
+  # サイドカー(daprd)のリソース
+  sidecar:
+    cpuRequest: 10m
+    memoryRequest: 64Mi
+    memoryLimit: 256Mi
+
+# 機能フラグ(Ch7)。flagd を入れ、application、notification、portal が OpenFeature でフラグを評価する。
+# false にすると flagd を入れず、各サービスはフラグの既定値(コードに書いた値)を使う
+featureFlags:
+  enabled: true
+  # versions.env の FLAGD_VERSION
+  image: ghcr.io/open-feature/flagd:v0.19.0
+  # flagd のフラグの定義(https://flagd.dev/reference/flag-definitions/ の flags の中身)。
+  # 環境ごとに変えるときは、環境の values で defaultVariant だけを上書きする。例:
+  #   featureFlags:
+  #     flags:
+  #       debugEnabled:
+  #         defaultVariant: enabled
+  # (variant の名前に on / off を使わない。YAML で true / false と解釈されるため)
+  flags:
+    # disabled のときは、申込(Hello World ではイベントの送信)を受け付けない(portal はフォームを出さず、application は 503 を返す)
+    applicationsOpen:
+      state: ENABLED
+      variants: { enabled: true, disabled: false }
+      defaultVariant: enabled
+    # enabled のときは、portal の画面にデバッグ用の情報(フラグの値、バックエンドの応答)を出す
+    debugEnabled:
+      state: ENABLED
+      variants: { enabled: true, disabled: false }
+      defaultVariant: disabled
+    # disabled のときは、notification が通知のメールを送らない(受け取ったことだけをログに出す)
+    notificationsEnabled:
+      state: ENABLED
+      variants: { enabled: true, disabled: false }
+      defaultVariant: enabled

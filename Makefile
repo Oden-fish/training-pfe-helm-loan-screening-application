@@ -40,6 +40,8 @@ lint: $(HELM) ## chart をチェックする(helm lint と、テンプレート�
 	$(HELM) lint --strict $(CHART)
 	$(HELM) template $(RELEASE) $(CHART) > /dev/null
 	$(HELM) template $(RELEASE) $(CHART) -f test/external-values.yaml > /dev/null
+	$(HELM) template $(RELEASE) $(CHART) --set dapr.enabled=true --set featureFlags.enabled=false > /dev/null
+	$(HELM) template $(RELEASE) $(CHART) -f test/external-values.yaml --set dapr.enabled=true > /dev/null
 
 .PHONY: package
 package: $(HELM) ## chart を dist/ にパッケージする(バージョンは VERSION)
