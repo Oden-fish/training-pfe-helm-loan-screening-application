@@ -1,10 +1,19 @@
 {{- define "loan.notification.env" -}}
-- name: KAFKA_BOOTSTRAP_SERVERS
-  value: {{ include "loan.kafkaBootstrapServers" . | quote }}
 - name: LOAN_EVENTS_TOPIC
   value: {{ .Values.eventsTopic | quote }}
+{{- if .Values.dapr.enabled }}
+# Kafka から直接受け取らず、Dapr の pub/sub から受け取る。購読はコード(Go SDK)に書いている
+- name: LOAN_MESSAGING
+  value: dapr
+- name: DAPR_PUBSUB_NAME
+  value: {{ include "loan.daprPubsub" . }}
+{{- else }}
+- name: KAFKA_BOOTSTRAP_SERVERS
+  value: {{ include "loan.kafkaBootstrapServers" . | quote }}
+{{- end }}
 - name: SMTP_ADDR
   value: {{ include "loan.smtpAddr" . | quote }}
+{{- include "loan.flagdEnv" . }}
 {{- end -}}
 {{ include "loan.service" (dict
   "root" $
@@ -13,5 +22,6 @@
   "port" 8083
   "live" "/healthz"
   "ready" "/healthz"
-  "env" (include "loan.notification.env" .)
+  "env" (include "loan.notification.env" . | trim)
+  "dapr" true
 ) }}

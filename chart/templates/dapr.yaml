@@ -1,0 +1,75 @@
+{{- if .Values.dapr.enabled }}
+{{- $labels := include "loan.labels" (dict "root" $ "name" "loan-dapr") }}
+# Dapr の Component と Subscription(Ch7)。
+# アプリは Component の名前(loan-pubsub、loan-statestore)だけを知っていて、接続先は知らない。
+# 接続先(chart の Kafka / Valkey、またはプラットフォームの API が作ったもの)は、ここで決まる。
+# sync-wave: Argo CD は、これらを作ってからアプリを更新する(サイドカーは起動のときに Component を読むため)
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: {{ include "loan.daprPubsub" . }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  type: pubsub.kafka
+  version: v1
+  metadata:
+    - name: brokers
+      value: {{ include "loan.kafkaBootstrapServers" . | quote }}
+    - name: authType
+      value: none
+    # 初めて購読するときは、トピックの先頭から読む(Kafka に直接つなぐときと同じ)
+    - name: initialOffset
+      value: oldest
+    # 処理に失敗したメッセージを再試行する回数(間隔は 5 秒)。既定は無制限で、
+    # CloudEvent として読めないメッセージが 1 つあるだけで、そのパーティションの後続が止まる
+    - name: backOffMaxRetries
+      value: "3"
+# この Component を使えるサービス(Dapr の app-id)
+scopes:
+  - loan-application-service
+  - loan-status-service
+  - loan-notification-service
+---
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: {{ include "loan.daprStateStore" . }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  type: state.redis
+  version: v1
+  metadata:
+    - name: redisHost
+      value: {{ include "loan.valkeyHost" . | quote }}
+    - name: redisPassword
+      value: ""
+scopes:
+  - loan-status-service
+---
+# loan-status-service の購読(宣言的な購読)。アプリのコードには、受け取るパスだけを書く。
+# loan-notification-service は、購読をコードに書いている(Go SDK による、プログラムによる購読)ので、ここには無い
+apiVersion: dapr.io/v2alpha1
+kind: Subscription
+metadata:
+  name: loan-status-service-events
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  pubsubname: {{ include "loan.daprPubsub" . }}
+  topic: {{ .Values.eventsTopic | quote }}
+  routes:
+    # CloudEvents の type で振り分ける(CEL の式)。どの規則にも合わないイベントは、アプリに届けない
+    rules:
+      - match: event.type == "loan.hello.v1"
+        path: /dapr/events/hello
+scopes:
+  - loan-status-service
+{{- end }}

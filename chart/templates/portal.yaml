@@ -5,6 +5,7 @@
   value: http://loan-status-service
 - name: LOAN_NOTIFICATION_API_URL
   value: http://loan-notification-service
+{{- include "loan.flagdEnv" . }}
 {{- end -}}
 {{/* イメージの USER が名前(node)なので、runAsNonRoot の確認のために UID を指定する */}}
 {{ include "loan.service" (dict
@@ -15,5 +16,5 @@
   "live" "/api/hello"
   "ready" "/api/hello"
   "user" 1000
-  "env" (include "loan.portal.env" .)
+  "env" (include "loan.portal.env" . | trim)
 ) }}

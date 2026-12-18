@@ -1,0 +1,95 @@
+{{- if .Values.featureFlags.enabled }}
+{{- $ctx := dict "root" $ "name" "loan-flagd" }}
+# flagd(OpenFeature のフラグの評価。Ch7)。フラグの定義は values の featureFlags.flags から作る。
+# flagd はファイルの変更を監視しているので、ConfigMap を変えると(kubelet がファイルを更新した後に)
+# Pod を作り直さずに新しい値を返し、つながっているアプリにも変更を知らせる
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loan-flagd
+  labels:
+    {{- include "loan.labels" $ctx | nindent 4 }}
+data:
+  flags.json: |
+    {{- dict "$schema" "https://flagd.dev/schema/v0/flags.json" "flags" .Values.featureFlags.flags | toPrettyJson | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loan-flagd
+  labels:
+    {{- include "loan.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "loan.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "loan.labels" $ctx | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: flagd
+          image: {{ .Values.featureFlags.image }}
+          args:
+            - start
+            - --uri
+            - file:/etc/flagd/flags.json
+          ports:
+            # フラグの評価(gRPC。OpenFeature の flagd のプロバイダーが使う)
+            - name: grpc
+              containerPort: 8013
+            # ヘルスチェック(/healthz、/readyz)とメトリクス
+            - name: management
+              containerPort: 8014
+            # OFREP(OpenFeature Remote Evaluation Protocol。HTTP で評価する)
+            - name: ofrep
+              containerPort: 8016
+          livenessProbe:
+            httpGet: { path: /healthz, port: management }
+          readinessProbe:
+            httpGet: { path: /readyz, port: management }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            # subPath を使わずにディレクトリごとマウントする(subPath だと ConfigMap の変更が反映されない)
+            - name: flags
+              mountPath: /etc/flagd
+              readOnly: true
+      volumes:
+        - name: flags
+          configMap:
+            name: loan-flagd
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loan-flagd
+  labels:
+    {{- include "loan.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "loan.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: grpc
+      port: 8013
+      targetPort: grpc
+    - name: ofrep
+      port: 8016
+      targetPort: ofrep
+{{- end }}
