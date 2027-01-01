@@ -1,0 +1,6 @@
+# portal を Argo Rollouts の Blue/Green で出す場合の values(make lint で展開できることを確認する)
+gateway: { hostnames: [dev.localhost] }
+rollout:
+  enabled: true
+  strategy: blueGreen
+  blueGreen: { previewHostnames: [preview-dev.localhost] }

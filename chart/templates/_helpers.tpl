@@ -67,24 +67,41 @@ loan-mailpit:1025
 {{/*
 サービス 1 つ分の Deployment と Service。
 引数: root、name、values(.Values.services の下)、port、live、ready(ヘルスチェックのパス)、user(UID。省略可)、env(YAML の文字列)、
-dapr(true のとき、dapr.enabled なら Dapr のサイドカーを入れる。省略可)
+dapr(true のとき、dapr.enabled なら Dapr のサイドカーを入れる。省略可)、
+rollout(Argo Rollouts の strategy の YAML の文字列。あるときは Deployment の代わりに Rollout を作る。省略可)
 */}}
 {{- define "loan.service" -}}
+{{- if .rollout }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
+{{- end }}
 metadata:
   name: {{ .name }}
   labels:
     {{- include "loan.labels" . | nindent 4 }}
+  annotations:
+    # Deployment と Rollout を切り替えたとき、Argo CD は、新しいほうの準備ができてから古いほうを消す
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   replicas: {{ .values.replicas }}
+  {{- with .rollout }}
+  # 残しておく古いバージョン(ReplicaSet)の数
+  revisionHistoryLimit: 2
+  strategy:
+    {{- . | nindent 4 }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "loan.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "loan.labels" . | nindent 8 }}
+        {{- /* chart のバージョン(helm.sh/chart)は入れない。入れると、chart を更新するたびに、中身が同じでも Pod が作り直される */}}
+        {{- include "loan.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/part-of: loan-screening-application
       {{- if and .dapr .root.Values.dapr.enabled }}
       annotations:
         # Dapr のサイドカー(daprd)を入れる。app-id は Dapr の中でのサービスの名前(Kafka の consumer group にもなる)
