@@ -1,10 +1,14 @@
 {{- define "loan.portal.env" -}}
+{{- $urls := .Values.services.portal.backendUrls -}}
+# 動いているバージョン。画面と GET /api/hello に出る
+- name: APP_VERSION
+  value: {{ .Values.services.portal.tag | quote }}
 - name: LOAN_APPLICATION_API_URL
-  value: http://loan-application-service
+  value: {{ $urls.application | quote }}
 - name: LOAN_STATUS_API_URL
-  value: http://loan-status-service
+  value: {{ $urls.status | quote }}
 - name: LOAN_NOTIFICATION_API_URL
-  value: http://loan-notification-service
+  value: {{ $urls.notification | quote }}
 {{- include "loan.flagdEnv" . }}
 {{- end -}}
 {{/* イメージの USER が名前(node)なので、runAsNonRoot の確認のために UID を指定する */}}
@@ -17,4 +21,5 @@
   "ready" "/api/hello"
   "user" 1000
   "env" (include "loan.portal.env" . | trim)
+  "rollout" (include "loan.portal.strategy" . | trim)
 ) }}

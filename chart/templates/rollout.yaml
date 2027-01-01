@@ -1,0 +1,96 @@
+{{/*
+portal のリリース戦略(Argo Rollouts。Ch8)。rollout.enabled が false のときは空文字列(ふつうの Deployment を使う)。
+portal.yaml が、Rollout の spec.strategy に入れる
+*/}}
+{{- define "loan.portal.strategy" -}}
+{{- with .Values.rollout }}
+{{- if not .enabled }}
+{{- else if eq .strategy "canary" -}}
+canary:
+  # 全体に出しているバージョン(stable)と、新しいバージョン(canary)の Service。
+  # Argo Rollouts が、それぞれの Pod だけを指すように selector を書き換える
+  stableService: loan-portal-service
+  canaryService: loan-portal-service-canary
+  {{- if $.Values.gateway.enabled }}
+  trafficRouting:
+    # 割合は、Pod の数ではなく、Gateway の HTTPRoute の weight で決める(Gateway API の plugin が書き換える)
+    plugins:
+      argoproj-labs/gatewayAPI:
+        namespace: {{ $.Release.Namespace }}
+        httpRoutes:
+          - name: loan-screening-application
+            useHeaderRoutes: true
+    # setHeaderRoute で、カナリアの間だけ HTTPRoute に足すルールの名前
+    managedRoutes:
+      - name: loan-portal-canary-header
+  {{- end }}
+  steps:
+    {{- toYaml .canary.steps | nindent 4 }}
+{{- else if eq .strategy "blueGreen" -}}
+blueGreen:
+  # 利用者が使うバージョン(active)と、切り替える前に確かめるバージョン(preview)の Service
+  activeService: loan-portal-service
+  previewService: loan-portal-service-preview
+  autoPromotionEnabled: {{ .blueGreen.autoPromotionEnabled }}
+  scaleDownDelaySeconds: {{ .blueGreen.scaleDownDelaySeconds }}
+  # 切り替える前に確かめる。失敗したら切り替えない
+  prePromotionAnalysis:
+    templates:
+      - templateName: loan-portal-backends
+    args:
+      - name: service
+        value: loan-portal-service-preview
+{{- else }}
+{{- fail (printf "rollout.strategy は canary か blueGreen を指定してください(%s)" .strategy) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.rollout.enabled }}
+{{- $labels := include "loan.labels" (dict "root" $ "name" "loan-portal-service") }}
+{{- $selector := include "loan.selectorLabels" (dict "root" $ "name" "loan-portal-service") }}
+# 新しいバージョンの Pod だけを指す Service(canary / preview)。
+# sync-wave: Argo CD は、Rollout が参照するものを先に作る
+apiVersion: v1
+kind: Service
+metadata:
+  name: loan-portal-service-{{ ternary "canary" "preview" (eq .Values.rollout.strategy "canary") }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# 新しいバージョンの自動の判定。新しいバージョンの Pod から、3 つのバックエンドに接続できるかを調べる。
+# failureLimit を超えると失敗になり、Argo Rollouts がリリースを中止して、全員を前のバージョンに戻す
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: loan-portal-backends
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  args:
+    - name: service
+  metrics:
+    - name: backends
+      initialDelay: 5s
+      interval: {{ .Values.rollout.analysis.interval }}
+      count: {{ .Values.rollout.analysis.count }}
+      failureLimit: {{ .Values.rollout.analysis.failureLimit }}
+      successCondition: result == true
+      provider:
+        web:
+          url: http://{{ "{{args.service}}" }}.{{ .Release.Namespace }}.svc/api/backends
+          # portal がバックエンドを待つ時間(15 秒)より長くする
+          timeoutSeconds: 20
+          jsonPath: "{$.ok}"
+{{- end }}

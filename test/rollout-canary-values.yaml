@@ -1,0 +1,3 @@
+# portal を Argo Rollouts のカナリアで出す場合の values(make lint で展開できることを確認する)
+gateway: { hostnames: [dev.localhost] }
+rollout: { enabled: true }

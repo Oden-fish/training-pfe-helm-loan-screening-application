@@ -33,6 +33,11 @@ services:
     resources:
       requests: { cpu: 10m, memory: 128Mi }
       limits: { memory: 256Mi }
+    # バックエンドの URL。別のものにつなぐときだけ変える
+    backendUrls:
+      application: http://loan-application-service
+      status: http://loan-status-service
+      notification: http://loan-notification-service
 
 # クラスターの入口。プラットフォームチームが用意した Gateway に HTTPRoute を結び付ける
 gateway:
@@ -122,3 +127,53 @@ featureFlags:
       state: ENABLED
       variants: { enabled: true, disabled: false }
       defaultVariant: enabled
+
+# portal のリリース戦略(Ch8)。true にすると、portal を Deployment ではなく Argo Rollouts の Rollout で動かし、
+# 新しいバージョンを少しずつ(canary)、または確かめてから一度に(blueGreen)出す。
+# 事前にクラスターに Argo Rollouts を入れておく(training-pfe-workshop の make rollouts)。
+# ほかの 3 つのサービスは対象にしない(入口の HTTPRoute で振り分けられるのは portal だけ。
+# status と notification は Kafka からイベントを受け取るので、HTTP の振り分けでは割合を決められない)
+rollout:
+  enabled: false
+  # canary か blueGreen
+  strategy: canary
+  canary:
+    # Argo Rollouts の steps をそのまま書く(https://argo-rollouts.readthedocs.io/en/stable/features/canary/)。
+    # 環境の values で上書きすると、全体が置き換わる
+    steps:
+      # 1. 20% 分の Pod を先に作り、ヘッダー x-canary: true を付けたリクエストだけを送る
+      - setCanaryScale: { weight: 20 }
+      - setHeaderRoute:
+          name: loan-portal-canary-header
+          match:
+            - headerName: x-canary
+              headerValue: { exact: "true" }
+      # 2. 自動で確かめる。失敗したら中止する(利用者には一度も出ない)
+      - analysis:
+          templates:
+            - templateName: loan-portal-backends
+          args:
+            - name: service
+              value: loan-portal-service-canary
+      # 3. 人が確かめて、先に進める(promote)まで待つ
+      - pause: {}
+      # 4. 利用者のリクエストの 20%、50% を送り、それぞれ様子を見る。その後、全体に出す
+      - setWeight: 20
+      # ここから先は、Pod の数を割合に合わせる。割合が 0% のときに書くと、Pod が 0 になり、ヘッダーのルールも消える
+      - setCanaryScale: { matchTrafficWeight: true }
+      - pause: { duration: 2m }
+      - setWeight: 50
+      - pause: { duration: 2m }
+  blueGreen:
+    # false のときは、人が先に進める(promote)まで切り替えない
+    autoPromotionEnabled: false
+    # 切り替えた後、古いバージョンの Pod を残しておく時間(秒)。この間は、すぐに戻せる
+    scaleDownDelaySeconds: 300
+    # 切り替える前のバージョンを開くホスト名(例: preview-dev.localhost)。空のときは入口を作らない
+    previewHostnames: []
+  # 自動の判定(AnalysisTemplate loan-portal-backends): 新しいバージョンから、3 つのバックエンドに接続できるか
+  analysis:
+    count: 3
+    interval: 10s
+    # 失敗をこの回数まで許す
+    failureLimit: 0
