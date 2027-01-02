@@ -21,6 +21,7 @@
 - Gateway API と、共有の `Gateway`(`gateway-system/shared`)
 - CloudNativePG と Strimzi のオペレーター
 - `dapr.enabled=true` にするときだけ: Dapr(`training-pfe-workshop` の `make dapr`。Ch7)
+- `observability.enabled=true` にするときだけ: OpenTelemetry Operator と、共通の設定(`training-pfe-workshop` の `make observability`。Ch9)
 - `rollout.enabled=true` にするときだけ: Argo Rollouts と Gateway API の plugin(`training-pfe-workshop` の `make rollouts`。Ch8)
 
 `make deploy-local` は、名前空間に `istio.io/dataplane-mode=ambient` のラベルを付けて、アプリをサービスメッシュ(Istio の ambient)に入れます。
@@ -86,6 +87,8 @@ chart は `oci://<レジストリ>/<名前空間>/loan-screening-application` �
 | `dapr.enabled` | `false` | `true` にすると、application、status、notification に Dapr のサイドカーを入れ、Kafka と Valkey に Dapr の API で接続する(Ch7)。下の「Dapr」を参照 |
 | `featureFlags.enabled` | `true` | flagd を入れ、application、notification、portal が OpenFeature でフラグを評価する(Ch7)。`false` のときは、各サービスはフラグの既定値を使う |
 | `featureFlags.flags` | 3 つのフラグ | flagd のフラグの定義。環境ごとに変えるときは、`featureFlags.flags.<フラグ>.defaultVariant`(`enabled` / `disabled`)だけを上書きする |
+| `observability.enabled` | `false` | `true` にすると、4 つのサービスのトレースとメトリクスを、OpenTelemetry Collector に送る(Ch9)。下の「観測」を参照 |
+| `observability.instrumentation` | `observability/default` | 使う計装の設定(OpenTelemetry Operator の `Instrumentation`。`<名前空間>/<名前>`) |
 | `rollout.enabled` | `false` | `true` にすると、portal を Argo Rollouts の Rollout で動かす(Ch8)。下の「リリース戦略」を参照 |
 | `rollout.strategy` | `canary` | `canary`(少しずつ広げる)か `blueGreen`(確かめてから一度に切り替える) |
 | `services.portal.backendUrls` | 3 つのサービス | portal が呼ぶバックエンドの URL |
@@ -131,6 +134,20 @@ Kafka の consumer group は、Kafka に直接つなぐときも Dapr を使う�
 - **`setCanaryScale: { matchTrafficWeight: true }` の位置**: 割合を 1% 以上にした後に書きます。0% のときに書くと、カナリアの Pod が 0 台になり、ヘッダーのルールも消えます。
 - **Pod のラベル**: Pod には chart のバージョンのラベル(`helm.sh/chart`)を付けていません。付けると、chart を更新するたびに Pod の設定が変わり、中身が同じでもカナリアが始まるためです。
 - **切り替え**: Deployment から Rollout へは途切れずに替わります(Argo CD の `PruneLast`)。Rollout から Deployment に戻すときは、Service の selector が戻るまでの数秒、503 になることがあります。
+
+## 観測
+
+`observability.enabled=true` にすると、Pod に OpenTelemetry Operator 用のアノテーションを付けます。Operator が、Pod を作るときに、計装の部品と送り先などの環境変数を入れます。
+
+| サービス | アノテーション(`instrumentation.opentelemetry.io/` の後) | 計装 |
+|---|---|---|
+| application、status | `inject-java` | 自動(Java エージェント) |
+| portal | `inject-nodejs` | 自動 |
+| notification | `inject-sdk` | コードに書いたもの。環境変数だけを入れる |
+
+Operator が入っていないときは、アノテーションが付くだけで、動きは変わりません。
+
+計装の部品をコピーする initContainer は root のイメージなので、`runAsNonRoot` のために、application と status の Pod にも UID を指定しています(アプリのイメージの UID と同じ)。
 
 ## 機能フラグ
 

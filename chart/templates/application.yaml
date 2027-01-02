@@ -21,6 +21,7 @@
 {{- end }}
 {{- include "loan.flagdEnv" . }}
 {{- end -}}
+{{/* 計装(observability)の部品をコピーする initContainer は root のイメージなので、runAsNonRoot のために UID を指定する(アプリのイメージの UID と同じ) */}}
 {{ include "loan.service" (dict
   "root" $
   "name" "loan-application-service"
@@ -30,4 +31,6 @@
   "ready" "/actuator/health/readiness"
   "env" (include "loan.application.env" . | trim)
   "dapr" true
+  "instrumentation" "java"
+  "user" 1000
 ) }}

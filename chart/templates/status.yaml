@@ -15,6 +15,7 @@
   value: {{ include "loan.kafkaBootstrapServers" . | quote }}
 {{- end }}
 {{- end -}}
+{{/* 計装(observability)の部品をコピーする initContainer は root のイメージなので、runAsNonRoot のために UID を指定する(アプリのイメージの UID と同じ) */}}
 {{ include "loan.service" (dict
   "root" $
   "name" "loan-status-service"
@@ -24,4 +25,6 @@
   "ready" "/q/health/ready"
   "env" (include "loan.status.env" . | trim)
   "dapr" true
+  "instrumentation" "java"
+  "user" 185
 ) }}

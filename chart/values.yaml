@@ -47,6 +47,13 @@ gateway:
   # 空のときは、すべてのホスト名を受け付ける
   hostnames: []
 
+# 観測(Ch9)。true にすると、OpenTelemetry Operator がトレースとメトリクスの計装を Pod に入れる。
+# 先に make observability(training-pfe-workshop)を実行しておく。無いときは、アノテーションが付くだけで何も起きない
+observability:
+  enabled: false
+  # 使う設定(Instrumentation。<名前空間>/<名前>)。プラットフォームチームが用意したもの
+  instrumentation: observability/default
+
 # イベントを送るトピック
 eventsTopic: loan-application-events
 

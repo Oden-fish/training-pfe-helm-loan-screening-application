@@ -20,6 +20,7 @@
   "live" "/api/hello"
   "ready" "/api/hello"
   "user" 1000
+  "instrumentation" "nodejs"
   "env" (include "loan.portal.env" . | trim)
   "rollout" (include "loan.portal.strategy" . | trim)
 ) }}
