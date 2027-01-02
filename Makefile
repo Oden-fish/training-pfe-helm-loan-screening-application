@@ -42,6 +42,7 @@ lint: $(HELM) ## chart をチェックする(helm lint と、テンプレート�
 	$(HELM) template $(RELEASE) $(CHART) -f test/external-values.yaml > /dev/null
 	$(HELM) template $(RELEASE) $(CHART) --set dapr.enabled=true --set featureFlags.enabled=false > /dev/null
 	$(HELM) template $(RELEASE) $(CHART) -f test/external-values.yaml --set dapr.enabled=true > /dev/null
+	$(HELM) template $(RELEASE) $(CHART) --set observability.enabled=true --set dapr.enabled=true > /dev/null
 	$(HELM) template $(RELEASE) $(CHART) -f test/rollout-canary-values.yaml > /dev/null
 	$(HELM) template $(RELEASE) $(CHART) -f test/rollout-bluegreen-values.yaml > /dev/null
 

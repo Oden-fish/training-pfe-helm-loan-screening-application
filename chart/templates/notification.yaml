@@ -24,4 +24,5 @@
   "ready" "/healthz"
   "env" (include "loan.notification.env" . | trim)
   "dapr" true
+  "instrumentation" "sdk"
 ) }}

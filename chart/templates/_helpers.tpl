@@ -68,6 +68,7 @@ loan-mailpit:1025
 サービス 1 つ分の Deployment と Service。
 引数: root、name、values(.Values.services の下)、port、live、ready(ヘルスチェックのパス)、user(UID。省略可)、env(YAML の文字列)、
 dapr(true のとき、dapr.enabled なら Dapr のサイドカーを入れる。省略可)、
+instrumentation(トレースの計装の種類。java、nodejs、sdk(環境変数だけ)。observability.enabled のときに使う)、
 rollout(Argo Rollouts の strategy の YAML の文字列。あるときは Deployment の代わりに Rollout を作る。省略可)
 */}}
 {{- define "loan.service" -}}
@@ -102,8 +103,16 @@ spec:
         {{- /* chart のバージョン(helm.sh/chart)は入れない。入れると、chart を更新するたびに、中身が同じでも Pod が作り直される */}}
         {{- include "loan.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/part-of: loan-screening-application
-      {{- if and .dapr .root.Values.dapr.enabled }}
+      {{- $dapr := and .dapr .root.Values.dapr.enabled }}
+      {{- $instrumentation := and .instrumentation .root.Values.observability.enabled }}
+      {{- if or $dapr $instrumentation }}
       annotations:
+      {{- end }}
+      {{- if $instrumentation }}
+        # OpenTelemetry Operator が、計装の部品と、送り先などの環境変数を Pod に入れる
+        instrumentation.opentelemetry.io/inject-{{ .instrumentation }}: {{ .root.Values.observability.instrumentation | quote }}
+      {{- end }}
+      {{- if $dapr }}
         # Dapr のサイドカー(daprd)を入れる。app-id は Dapr の中でのサービスの名前(Kafka の consumer group にもなる)
         dapr.io/enabled: "true"
         dapr.io/app-id: {{ .name }}
@@ -139,11 +148,12 @@ spec:
           env:
             {{- . | nindent 12 }}
           {{- end }}
-          # 起動が終わるまで(最大 3 分)は、liveness のチェックを始めない
+          # 起動が終わるまで(最大 5 分)は、liveness のチェックを始めない。計装(Ch9)を入れた Java は、
+          # CPU に余裕がないと起動に 2 分以上かかる
           startupProbe:
             httpGet: { path: {{ .live }}, port: http }
             periodSeconds: 3
-            failureThreshold: 60
+            failureThreshold: 100
           livenessProbe:
             httpGet: { path: {{ .live }}, port: http }
             timeoutSeconds: 3
